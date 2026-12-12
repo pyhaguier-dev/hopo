@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ho’oponopono</title>
+
+<style>
+body{
+    margin:0;
+    overflow:hidden;
+    background:white;
+    font-family:Arial,sans-serif;
+}
+
+/* SPHERE */
+#sphere{
+    position:fixed;
+    top:0;
+    left:0;
+    width:100vw;
+    height:100vh;
+    overflow:hidden;
+    contain:strict;
+}
+
+.sphereItem{
+    position:absolute;
+    top:0;
+    left:50%;
+    font-size:24px;
+    white-space:nowrap;
+    will-change:transform;
+    backface-visibility:hidden;
+}
+
+#openTime {
+    position: fixed;
+    bottom: 2px;
+    right: 5px;
+    font-size: 4px;
+    color: white;
+    opacity: 0.7;
+}
+</style>
+</head>
+
+<body>
+
+<div id="sphere"></div>
+<div id="openTime"></div>
+
+<script>
+// ======================================
+// DATA
+// ======================================
+const numbers = ["Divine creator father mother son as one","If I my family relatives and ancestors have offended you your family","relatives and ancestors in thoughts words deeds and actions from the beginning"," of our creation to the present we ask your forgiveness","Let this cleanse purify release cut all the negative memories blocks energies and vibrations","and transmute these unwanted energies to pure light","And it is done"];
+   
+// ======================================
+// COLORS
+// ======================================
+const colors = [
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "blue",
+    "indigo",
+    "violet"
+];
+
+// ======================================
+// SPHERE & GPU DOM POOL
+// ======================================
+const levelCount = 33;
+const verticalSpread = 1.15;
+let sphereItems = [];
+let sequenceDirection = 1;
+let dataIndex = 0;
+
+let phase = Math.PI;
+let lastMove = 0;
+
+let colorIndex = 0;
+let previousDirection = -1;
+
+const sphereEl = document.getElementById("sphere");
+const domPool = [];
+
+function getPooledDiv() {
+    if (domPool.length > 0) {
+        const div = domPool.pop();
+        div.style.display = "block";
+        return div;
+    }
+    const div = document.createElement("div");
+    div.className = "sphereItem";
+    sphereEl.appendChild(div);
+    return div;
+}
+
+function releasePooledDiv(div) {
+    if (!div) return;
+    div.style.display = "none";
+    domPool.push(div);
+}
+
+// ======================================
+// CREATE ITEM
+// ======================================
+function nextIndex(i){
+    return (i + 1) % numbers.length;
+}
+
+function prevIndex(i){
+    return (i - 1 + numbers.length) % numbers.length;
+}
+
+function advanceIndex(i){
+    return sequenceDirection > 0 ? nextIndex(i) : prevIndex(i);
+}
+
+function createTopItem(){
+    let newIndex;
+
+    if(sphereItems.length === 0){
+        newIndex = 0;
+    } else {
+        newIndex = advanceIndex(sphereItems[0].index);
+    }
+
+    sphereItems.unshift({
+        index: newIndex,
+        value: String(numbers[newIndex]),
+        color: colors[colorIndex],
+        level: 0,
+        el: getPooledDiv(),
+        dirty: true
+    });
+
+    colorIndex = (colorIndex + 1) % colors.length;
+}
+
+// ======================================
+// GPU RENDER (ZERO FRAME REBUILDS)
+// ======================================
+function renderSphereGPU(){
+    const lineHeight = 36;
+
+    for (let i = 0; i < sphereItems.length; i++) {
+        const item = sphereItems[i];
+        const div = item.el;
+
+        // Only update text & color when a new item is created
+        if (item.dirty) {
+            div.textContent = item.value;
+            div.style.color = item.color;
+            item.dirty = false;
+        }
+
+        // Slide smoothly on the phone's GPU without triggering CPU layout reflow
+        const y = -10 + item.level * lineHeight;
+        div.style.transform = "translate3d(-50%, " + y + "px, 0)";
+    }
+}
+
+// ======================================
+// MOVEMENT
+// ======================================
+function moveForward(step){
+    for (let i = 0; i < sphereItems.length; i++) {
+        sphereItems[i].level += step;
+    }
+
+    while (sphereItems.length > 0 && sphereItems[sphereItems.length - 1].level >= levelCount) {
+        releasePooledDiv(sphereItems.pop().el);
+    }
+
+    if(sphereItems.length === 0 || sphereItems[0].level >= 1){
+        createTopItem();
+    }
+}
+
+function moveBackward(step){
+    for (let i = 0; i < sphereItems.length; i++) {
+        sphereItems[i].level -= step;
+    }
+
+    while (sphereItems.length > 0 && sphereItems[0].level < 0) {
+        releasePooledDiv(sphereItems.shift().el);
+    }
+
+    if(sphereItems.length === 0 || sphereItems[sphereItems.length - 1].level <= levelCount - 2){
+        colorIndex = (colorIndex - 1 + colors.length) % colors.length;
+
+        const newIndex = sphereItems.length === 0
+            ? 0
+            : advanceIndex(sphereItems[sphereItems.length - 1].index);
+
+        sphereItems.push({
+            index: newIndex,
+            value: String(numbers[newIndex]),
+            color: colors[colorIndex],
+            level: levelCount - 1,
+            el: getPooledDiv(),
+            dirty: true
+        });
+    }
+}
+
+// ======================================
+// SINUSOID
+// ======================================
+function loop(timestamp){
+    const cycleDuration = 124.121212;
+
+    phase += (1.939393 * Math.PI) / (cycleDuration * 60);
+
+    const wave = Math.sin(phase);
+    const direction = wave >= 0 ? 1 : -1;
+
+    if(direction !== previousDirection){
+        sequenceDirection *= -1;
+    }
+
+    previousDirection = direction;
+
+    const speed = Math.abs(wave);
+    const minInterval = 121.21212;
+    const maxInterval = 242.42424;
+
+    const equivalentInterval = maxInterval - speed * (maxInterval - minInterval);
+    const step = 30 / equivalentInterval;
+
+    if(direction > 0){
+        moveForward(step);
+    } else {
+        moveBackward(step);
+    }
+
+    renderSphereGPU();
+
+    requestAnimationFrame(loop);
+}
+
+// ======================================
+// FULLSCREEN
+// ======================================
+function enterFullscreen(){
+    if(!document.fullscreenElement){
+        document.documentElement.requestFullscreen().catch(()=>{});
+    }
+}
+
+document.addEventListener("click", enterFullscreen, {once:true});
+document.addEventListener("touchstart", enterFullscreen, {once:true});
+
+// ======================================
+// START
+// ======================================
+window.addEventListener("load", ()=>{
+    keepScreenAwake();
+
+    sphereItems.push({
+        index: 0,
+        value: numbers[0],
+        color: colors[0],
+        level: levelCount - 1,
+        el: getPooledDiv(),
+        dirty: true
+    });
+
+    colorIndex = 1;
+    phase = Math.PI;
+    renderSphereGPU();
+
+    const openedAt = new Date();
+    document.getElementById("openTime").textContent = openedAt.toLocaleString();
+
+    requestAnimationFrame(loop);
+});
+
+let wakeLock = null;
+
+async function keepScreenAwake() {
+    try {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => {});
+    } catch (err) {}
+}
+
+document.addEventListener("visibilitychange", async () => {
+    if (wakeLock !== null && document.visibilityState === "visible") {
+        await keepScreenAwake();
+    }
+});
+</script>
+
+</body>
+</html>
